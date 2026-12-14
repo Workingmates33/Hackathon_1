@@ -1,12 +1,13 @@
+# Dépendance système (hors pip) : ffmpeg / ffprobe dans le PATH
+#   (utilisé par src/data/preprocess.py et l'option --standardize-audio)
+#   Debian/Ubuntu : sudo apt install ffmpeg
+
 # Traitement et exploration audio (Data Engineering)
 soundfile>=0.12.1
-librosa>=0.10.1
 numpy>=2.0.0
-scipy>=1.14.0
 
-# Manipulation de données et barres de progression
+# Manipulation de données
 pandas>=2.2.3
-tqdm>=4.66.0
 
 # Visualisation et Notebook Jupyter
 matplotlib>=3.9.0
