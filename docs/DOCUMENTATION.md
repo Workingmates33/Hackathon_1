@@ -1,6 +1,6 @@
 # Documentation Technique — Pôle 1 : Data Engineering (Personne 1)
 **Projet :** BENIN Fongbe Tonal ASR Challenge 2026  
-**Branche Git :** `data-engineering`  
+**Branche Git :** développé sur `data-engineering`, fusionné dans `main`  
 **Périmètre exclusif :** Personne 1 — Préparation, Audit et Compréhension des Données  
 
 ---
@@ -23,4 +23,5 @@ L'analyse automatisée réalisée par `src/data/submission_parser.py` sur le fic
 3. **Vérifier la qualité des annotations** (`src/data/submission_parser.py`) : séparation automatique des 3 sous-ensembles du challenge (`validated_multispeaker`, `biblical_reading`, `uncertain_tones`).
 4. **Détecter les données manquantes ou problématiques** (`src/data/audit.py` & `src/data/fongbe_phonetics.py`) : rejet automatique des audios corrompus, silencieux, `< 0.5s` ou `> 20s`, des transcriptions vides, et détection/nettoyage des confusions Unicode (`ε` grec -> `ɛ` latin, numéros de versets bibliques).
 5. **Préparer les données d'entraînement, de validation et les métadonnées** (`src/data/dataset.py`, `src/data/preprocess.py`, `src/data/augmentation.py`) : standardisation WAV `16 kHz Mono PCM 16-bit`, partitionnement **sans fuite de locuteur** (*Speaker-disjoint split*) et export de `train_manifest.jsonl`, `val_manifest.jsonl`, `test_manifest.jsonl` et `dataset_metadata_report.json`.
+   La conversion audio est appliquée par `python -m src.data.run_audit --standardize-audio`. Sans `speaker_id`, le split se replie sur un tirage aléatoire : un avertissement est loggé et `splits.speaker_disjoint` vaut `false` dans le rapport.
 6. **Analyser les caractéristiques linguistiques du Fongbé** (`src/data/fongbe_phonetics.py`) : comptage des tons (haut `´`, bas `` ` ``, montant `ˇ`, descendant `ˆ`, moyen non marqué), caractères spéciaux (`ɖ`, `ɔ`, `ɛ`), digraphes (`gb`, `kp`, `hw`, `xw`, `ny`) et voyelles nasales (`an`, `ɛn`, `in`, `ɔn`, `un`).

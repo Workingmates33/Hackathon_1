@@ -6,6 +6,7 @@ Couvre les tâches Data Engineering :
 - Vérifier la cohérence entre durée audio et longueur de transcription (ratio caractères/seconde)
 """
 
+import math
 import wave
 import logging
 from pathlib import Path
@@ -14,8 +15,8 @@ import numpy as np
 
 from src.data.config import MIN_DURATION_SEC, MAX_DURATION_SEC, TARGET_SAMPLE_RATE, TARGET_CHANNELS
 from src.data.fongbe_phonetics import detect_unexpected_characters
+from src.data.submission_parser import find_audio_for_id
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
 
@@ -28,10 +29,33 @@ def check_audio_dependencies() -> str:
         return "wave"
 
 
+def _pcm_bytes_to_mono(raw_bytes: bytes, sampwidth: int, channels: int) -> np.ndarray:
+    """Décode des trames PCM entrelacées (8/16/24/32 bits) en signal mono float32 dans [-1, 1]."""
+    if not raw_bytes or channels < 1:
+        return np.zeros(0, dtype=np.float32)
+    if sampwidth == 1:
+        data = (np.frombuffer(raw_bytes, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+    elif sampwidth == 2:
+        data = np.frombuffer(raw_bytes, dtype="<i2").astype(np.float32) / 32768.0
+    elif sampwidth == 3:
+        b = np.frombuffer(raw_bytes, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+        ints = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
+        ints = np.where(ints & 0x800000, ints - 0x1000000, ints)
+        data = ints.astype(np.float32) / 8388608.0
+    elif sampwidth == 4:
+        data = np.frombuffer(raw_bytes, dtype="<i4").astype(np.float32) / 2147483648.0
+    else:
+        raise ValueError(f"Unsupported PCM sample width: {sampwidth} bytes")
+    usable = (len(data) // channels) * channels
+    return data[:usable].reshape(-1, channels).mean(axis=1)
+
+
 def inspect_audio_file(filepath: str, backend: Optional[str] = None) -> Dict[str, Any]:
     """Extrait les propriétés techniques et acoustiques (RMS, silence, saturation) d'un fichier audio."""
+    if not filepath:
+        return {"exists": False, "corrupted": True, "error": "No audio path"}
     p = Path(filepath)
-    if not p.exists():
+    if not p.is_file():
         return {"exists": False, "corrupted": True, "error": "File not found"}
 
     if backend is None:
@@ -57,10 +81,7 @@ def inspect_audio_file(filepath: str, backend: Optional[str] = None) -> Dict[str
                 raw_bytes = wf.readframes(frames)
             bit_depth = sampwidth * 8
             fmt = "WAV"
-            if sampwidth == 2 and len(raw_bytes) > 0:
-                mono = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
-            else:
-                mono = np.zeros(1, dtype=np.float32)
+            mono = _pcm_bytes_to_mono(raw_bytes, sampwidth, channels)
 
         rms_energy = float(np.sqrt(np.mean(mono ** 2))) if len(mono) else 0.0
         peak_amp = float(np.max(np.abs(mono))) if len(mono) else 0.0
@@ -85,8 +106,21 @@ def inspect_audio_file(filepath: str, backend: Optional[str] = None) -> Dict[str
         return {"exists": True, "corrupted": True, "error": str(exc)}
 
 
-def audit_dataset_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Analyse une liste d'enregistrements {ID, audio_filepath, Target, ...} et détecte toutes les anomalies."""
+def _as_clean_str(value: Any) -> str:
+    """Convertit une cellule CSV en texte, en traitant NaN/None (cellules vides pandas) comme une chaîne vide."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and math.isnan(value):
+        return ""
+    return str(value).strip()
+
+
+def audit_dataset_records(records: List[Dict[str, Any]], audio_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Analyse une liste d'enregistrements {ID, audio_filepath, Target, ...} et détecte toutes les anomalies.
+
+    Si `audio_filepath` est absent (cas typique d'un `Train.csv` ne contenant que `ID,Target`),
+    le fichier audio est recherché par son ID dans `audio_dir` (et ses sous-dossiers usuels).
+    """
     detailed_rows: List[Dict[str, Any]] = []
     anomalies_summary = {
         "missing_or_corrupted_audio": 0,
@@ -102,8 +136,11 @@ def audit_dataset_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     for row in records:
         rec_id = row.get("ID", "unknown")
-        wav_path = str(row.get("audio_filepath", ""))
-        text = str(row.get("Target", row.get("text", "")) or "").strip()
+        wav_path = _as_clean_str(row.get("audio_filepath"))
+        if not wav_path and audio_dir is not None:
+            found = find_audio_for_id(str(rec_id), Path(audio_dir))
+            wav_path = str(found) if found else ""
+        text = _as_clean_str(row.get("Target", row.get("text")))
 
         info = inspect_audio_file(wav_path)
         flags: List[str] = []
@@ -152,8 +189,8 @@ def audit_dataset_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
             "ID": rec_id,
             "audio_filepath": wav_path,
             "Target": text,
-            "speaker_id": row.get("speaker_id", "unknown"),
-            "source": row.get("source", "unknown"),
+            "speaker_id": _as_clean_str(row.get("speaker_id")) or "unknown",
+            "source": _as_clean_str(row.get("source")) or "unknown",
             **{k: v for k, v in info.items() if k != "error"},
             "chars_per_sec": chars_per_sec,
             "anomaly_flags": flags,

@@ -8,6 +8,7 @@ Génère les livrables officiels de la Personne 1 (Data Engineering) :
 """
 
 import json
+import logging
 import random
 import re
 import unicodedata
@@ -17,6 +18,8 @@ import pandas as pd
 
 from src.data.syllabifier import syllabify
 from src.data.submission_parser import categorize_subset_quality, find_audio_for_id
+
+logger = logging.getLogger(__name__)
 
 
 def clean_text_for_manifest(text: str) -> str:
@@ -70,6 +73,13 @@ def split_by_speaker(
     """Partitionne le dataset sans fuite de locuteur (intersection des speaker_id vide)."""
     rng = random.Random(seed)
     speakers = sorted({r.get("speaker_id", "unknown") for r in records})
+
+    known = [s for s in speakers if s and s != "unknown"]
+    if "unknown" in speakers and known:
+        logger.warning(
+            "split_by_speaker : %d enregistrements sans speaker_id sont regroupés comme un seul pseudo-locuteur 'unknown'.",
+            sum(1 for r in records if r.get("speaker_id", "unknown") == "unknown"),
+        )
     rng.shuffle(speakers)
 
     val_speaker_count = max(1, int(round(len(speakers) * val_ratio)))
@@ -79,6 +89,11 @@ def split_by_speaker(
     val_records = [r for r in records if r.get("speaker_id") in val_speakers]
 
     if not train_records or not val_records:
+        logger.warning(
+            "split_by_speaker : impossible de séparer par locuteur (%d locuteur(s) distinct(s)). "
+            "Repli sur un split aléatoire : le jeu de validation PEUT partager des locuteurs avec le train.",
+            len(speakers),
+        )
         shuffled = list(records)
         rng.shuffle(shuffled)
         split_idx = max(1, int(len(shuffled) * (1.0 - val_ratio)))
