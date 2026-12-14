@@ -29,6 +29,27 @@ def check_audio_dependencies() -> str:
         return "wave"
 
 
+def _pcm_bytes_to_mono(raw_bytes: bytes, sampwidth: int, channels: int) -> np.ndarray:
+    """Décode des trames PCM entrelacées (8/16/24/32 bits) en signal mono float32 dans [-1, 1]."""
+    if not raw_bytes or channels < 1:
+        return np.zeros(0, dtype=np.float32)
+    if sampwidth == 1:
+        data = (np.frombuffer(raw_bytes, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+    elif sampwidth == 2:
+        data = np.frombuffer(raw_bytes, dtype="<i2").astype(np.float32) / 32768.0
+    elif sampwidth == 3:
+        b = np.frombuffer(raw_bytes, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
+        ints = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
+        ints = np.where(ints & 0x800000, ints - 0x1000000, ints)
+        data = ints.astype(np.float32) / 8388608.0
+    elif sampwidth == 4:
+        data = np.frombuffer(raw_bytes, dtype="<i4").astype(np.float32) / 2147483648.0
+    else:
+        raise ValueError(f"Unsupported PCM sample width: {sampwidth} bytes")
+    usable = (len(data) // channels) * channels
+    return data[:usable].reshape(-1, channels).mean(axis=1)
+
+
 def inspect_audio_file(filepath: str, backend: Optional[str] = None) -> Dict[str, Any]:
     """Extrait les propriétés techniques et acoustiques (RMS, silence, saturation) d'un fichier audio."""
     if not filepath:
@@ -60,10 +81,7 @@ def inspect_audio_file(filepath: str, backend: Optional[str] = None) -> Dict[str
                 raw_bytes = wf.readframes(frames)
             bit_depth = sampwidth * 8
             fmt = "WAV"
-            if sampwidth == 2 and len(raw_bytes) > 0:
-                mono = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
-            else:
-                mono = np.zeros(1, dtype=np.float32)
+            mono = _pcm_bytes_to_mono(raw_bytes, sampwidth, channels)
 
         rms_energy = float(np.sqrt(np.mean(mono ** 2))) if len(mono) else 0.0
         peak_amp = float(np.max(np.abs(mono))) if len(mono) else 0.0

@@ -135,6 +135,28 @@ class TestPole1DataEngineering(unittest.TestCase):
             self.assertEqual((out["samplerate"], out["channels"], out["bit_depth"]), (16000, 1, 16))
             self.assertFalse(out["needs_resampling"])
 
+    def test_wave_backend_handles_stereo_and_24bit(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as tmpdir:
+            t = np.linspace(0, 1.0, 16000, endpoint=False)
+            tone = 0.5 * np.sin(2 * np.pi * 200 * t)
+            for sampwidth in (2, 3):
+                path = Path(tmpdir) / f"st_{sampwidth}.wav"
+                scale = 2 ** (8 * sampwidth - 1) - 1
+                ints = np.repeat((tone * scale).astype(np.int32), 2)  # stéréo entrelacé
+                raw = b"".join(int(v).to_bytes(sampwidth, "little", signed=True) for v in ints)
+                with wave.open(str(path), "wb") as wf:
+                    wf.setnchannels(2)
+                    wf.setsampwidth(sampwidth)
+                    wf.setframerate(16000)
+                    wf.writeframes(raw)
+                info = inspect_audio_file(str(path), backend="wave")
+                self.assertFalse(info["corrupted"])
+                self.assertEqual(info["channels"], 2)
+                self.assertAlmostEqual(info["duration"], 1.0, places=3)
+                self.assertAlmostEqual(info["peak_amplitude"], 0.5, places=2)
+                self.assertAlmostEqual(info["rms_energy"], 0.5 / np.sqrt(2), places=2)
+
 
 if __name__ == "__main__":
     unittest.main()
