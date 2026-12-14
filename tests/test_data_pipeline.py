@@ -99,6 +99,14 @@ class TestPole1DataEngineering(unittest.TestCase):
             val_spks = {r["speaker_id"] for r in val}
             self.assertEqual(len(train_spks.intersection(val_spks)), 0)
 
+    def test_speaker_split_fallback_warns_without_speaker_ids(self):
+        records = [{"id": f"r{i}", "speaker_id": "unknown"} for i in range(10)]
+        with self.assertLogs("src.data.dataset", level="WARNING") as logs:
+            train, val = split_by_speaker(records, val_ratio=0.2, seed=0)
+        self.assertTrue(train and val)
+        self.assertEqual(len(train) + len(val), 10)
+        self.assertTrue(any("Repli sur un split aléatoire" in m for m in logs.output))
+
 
 if __name__ == "__main__":
     unittest.main()

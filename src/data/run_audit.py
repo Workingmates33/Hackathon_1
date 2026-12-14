@@ -112,6 +112,9 @@ def main():
             "val_count": len(val_entries),
             "train_speakers": sorted({x["speaker_id"] for x in train_entries}),
             "val_speakers": sorted({x["speaker_id"] for x in val_entries}),
+            "speaker_disjoint": not (
+                {x["speaker_id"] for x in train_entries} & {x["speaker_id"] for x in val_entries}
+            ) and all(x["speaker_id"] != "unknown" for x in manifest_entries),
         },
     }
     report_path = args.manifests_dir / "dataset_metadata_report.json"
