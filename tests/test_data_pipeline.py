@@ -18,12 +18,16 @@ from src.data.dataset import (
 )
 from src.data.synthetic_data import generate_demo_dataset
 from src.data.audit import audit_dataset_records
+from src.data.config import RAW_DATA_DIR
+
+SAMPLE_SUBMISSION_CSV = RAW_DATA_DIR / "SampleSubmission.csv"
 
 
 class TestPole1DataEngineering(unittest.TestCase):
 
+    @unittest.skipUnless(SAMPLE_SUBMISSION_CSV.exists(), "data/raw/SampleSubmission.csv absent (données confidentielles non versionnées)")
     def test_sample_submission_audit_and_test_manifest(self):
-        sample_csv = Path("/home/hilarie/Hackathon_1/data/raw/SampleSubmission.csv")
+        sample_csv = SAMPLE_SUBMISSION_CSV
         report = audit_sample_submission(sample_csv)
         self.assertEqual(report["total_rows"], 9407)
         self.assertEqual(report["missing_sequence_count"], 31)
