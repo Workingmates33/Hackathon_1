@@ -157,6 +157,22 @@ class TestPole1DataEngineering(unittest.TestCase):
                 self.assertAlmostEqual(info["peak_amplitude"], 0.5, places=2)
                 self.assertAlmostEqual(info["rms_energy"], 0.5 / np.sqrt(2), places=2)
 
+    def test_augmentation_is_random_by_default_and_reproducible_with_seed(self):
+        import numpy as np
+        from src.data.augmentation import add_gaussian_noise, random_gain, spec_augment
+        wav = (0.3 * np.sin(np.linspace(0, 200, 8000))).astype(np.float32)
+        self.assertFalse(np.array_equal(add_gaussian_noise(wav), add_gaussian_noise(wav)))
+        gains = {float(np.max(random_gain(wav))) for _ in range(5)}
+        self.assertGreater(len(gains), 1)
+        np.testing.assert_array_equal(
+            add_gaussian_noise(wav, rng=np.random.default_rng(7)),
+            add_gaussian_noise(wav, rng=np.random.default_rng(7)),
+        )
+        mel = np.random.default_rng(0).normal(size=(100, 80))
+        np.testing.assert_array_equal(
+            spec_augment(mel, rng=np.random.default_rng(3)), spec_augment(mel, rng=np.random.default_rng(3))
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
