@@ -17,7 +17,6 @@ from src.data.config import MIN_DURATION_SEC, MAX_DURATION_SEC, TARGET_SAMPLE_RA
 from src.data.fongbe_phonetics import detect_unexpected_characters
 from src.data.submission_parser import find_audio_for_id
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
 
