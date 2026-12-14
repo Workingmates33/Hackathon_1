@@ -15,6 +15,7 @@ import numpy as np
 
 from src.data.config import MIN_DURATION_SEC, MAX_DURATION_SEC, TARGET_SAMPLE_RATE, TARGET_CHANNELS
 from src.data.fongbe_phonetics import detect_unexpected_characters
+from src.data.submission_parser import find_audio_for_id
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -31,8 +32,10 @@ def check_audio_dependencies() -> str:
 
 def inspect_audio_file(filepath: str, backend: Optional[str] = None) -> Dict[str, Any]:
     """Extrait les propriétés techniques et acoustiques (RMS, silence, saturation) d'un fichier audio."""
+    if not filepath:
+        return {"exists": False, "corrupted": True, "error": "No audio path"}
     p = Path(filepath)
-    if not p.exists():
+    if not p.is_file():
         return {"exists": False, "corrupted": True, "error": "File not found"}
 
     if backend is None:
@@ -95,8 +98,12 @@ def _as_clean_str(value: Any) -> str:
     return str(value).strip()
 
 
-def audit_dataset_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Analyse une liste d'enregistrements {ID, audio_filepath, Target, ...} et détecte toutes les anomalies."""
+def audit_dataset_records(records: List[Dict[str, Any]], audio_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Analyse une liste d'enregistrements {ID, audio_filepath, Target, ...} et détecte toutes les anomalies.
+
+    Si `audio_filepath` est absent (cas typique d'un `Train.csv` ne contenant que `ID,Target`),
+    le fichier audio est recherché par son ID dans `audio_dir` (et ses sous-dossiers usuels).
+    """
     detailed_rows: List[Dict[str, Any]] = []
     anomalies_summary = {
         "missing_or_corrupted_audio": 0,
@@ -113,6 +120,9 @@ def audit_dataset_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     for row in records:
         rec_id = row.get("ID", "unknown")
         wav_path = _as_clean_str(row.get("audio_filepath"))
+        if not wav_path and audio_dir is not None:
+            found = find_audio_for_id(str(rec_id), Path(audio_dir))
+            wav_path = str(found) if found else ""
         text = _as_clean_str(row.get("Target", row.get("text")))
 
         info = inspect_audio_file(wav_path)

@@ -55,12 +55,14 @@ def main():
     if real_train_csv.exists():
         logger.info(f"Chargement du fichier réel : {real_train_csv}")
         raw_df = pd.read_csv(real_train_csv)
+        train_audio_dir = args.raw_dir
         test_audio_dir = args.raw_dir / "test"
     else:
         logger.info("Train.csv non détecté dans data/raw/ -> Génération du corpus d'essai Fongbé (avec anomalies types).")
         sample_ids = pd.read_csv(sample_sub_csv)["ID"].head(5).tolist() if sample_sub_csv.exists() else None
         demo = generate_demo_dataset(args.processed_dir / "demo_data", test_ids=sample_ids)
         raw_df = pd.read_csv(demo["train_csv"])
+        train_audio_dir = None
         test_audio_dir = Path(demo["test_audio_dir"])
 
     if sample_sub_csv.exists():
@@ -69,7 +71,7 @@ def main():
         logger.info(f"Manifest de test généré : {test_manifest_path} ({sub_report['total_rows']} entrées)")
 
     # 3. Audit technique audio/texte et filtrage des données problématiques
-    audit_res = audit_dataset_records(raw_df.to_dict("records"))
+    audit_res = audit_dataset_records(raw_df.to_dict("records"), audio_dir=train_audio_dir)
     logger.info(
         f"Audit qualité terminé : {audit_res['clean_records_count']} propres / "
         f"{audit_res['total_records_audited']} inspectés ({audit_res['rejected_records_count']} écartés pour anomalie)."

@@ -75,6 +75,13 @@ class TestPole1DataEngineering(unittest.TestCase):
             self.assertEqual(empty_row["Target"], "")
             self.assertIn("empty_transcript", empty_row["anomaly_flags"])
 
+            # Train.csv réel sans colonne audio_filepath : l'audio doit être retrouvé par l'ID
+            audio_dir = Path(demo["train_csv"]).parent / "demo_audio"
+            id_only = raw_df.drop(columns=["audio_filepath"]).to_dict("records")
+            audit_by_id = audit_dataset_records(id_only, audio_dir=audio_dir)
+            self.assertEqual(audit_by_id["clean_records_count"], 12)
+            self.assertEqual(audit_by_id["anomalies_summary"]["missing_or_corrupted_audio"], 0)
+
             clean_entries = [
                 create_manifest_entry(
                     r["audio_filepath"],
