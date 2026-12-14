@@ -66,3 +66,30 @@ def spec_augment(
             aug[t0:t0 + t, :] = fill_val
 
     return aug
+
+
+def speed_perturb(
+    waveform: np.ndarray,
+    min_factor: float = 0.95,
+    max_factor: float = 1.05,
+    rng: np.random.Generator = None,
+) -> Tuple[np.ndarray, float]:
+    """Perturbation de vitesse légère par rééchantillonnage (interpolation linéaire).
+
+    Un facteur > 1 accélère (signal plus court). Ce rééchantillonnage décale aussi la F0 du même
+    facteur : la plage est donc bornée à [0.9, 1.1] pour que les contours tonals relatifs restent
+    intacts (un décalage global de ±5 % ne change pas l'opposition haut/bas/montant/descendant).
+    Retourne le signal perturbé et le facteur appliqué.
+    """
+    if not (0.9 <= min_factor <= max_factor <= 1.1):
+        raise ValueError("Pour une langue tonale, garder 0.9 <= min_factor <= max_factor <= 1.1")
+    if rng is None:
+        rng = np.random.default_rng()
+    factor = float(rng.uniform(min_factor, max_factor))
+    n_in = len(waveform)
+    if n_in < 2:
+        return waveform.astype(np.float32), factor
+    n_out = max(1, int(round(n_in / factor)))
+    src_positions = np.linspace(0, n_in - 1, n_out)
+    out = np.interp(src_positions, np.arange(n_in), waveform)
+    return out.astype(np.float32), factor

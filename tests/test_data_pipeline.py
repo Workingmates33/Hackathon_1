@@ -173,6 +173,16 @@ class TestPole1DataEngineering(unittest.TestCase):
             spec_augment(mel, rng=np.random.default_rng(3)), spec_augment(mel, rng=np.random.default_rng(3))
         )
 
+    def test_speed_perturb_changes_length_within_tonal_safe_bounds(self):
+        import numpy as np
+        from src.data.augmentation import speed_perturb
+        wav = np.sin(np.linspace(0, 100, 16000)).astype(np.float32)
+        out, factor = speed_perturb(wav, rng=np.random.default_rng(1))
+        self.assertTrue(0.95 <= factor <= 1.05)
+        self.assertEqual(len(out), int(round(len(wav) / factor)))
+        with self.assertRaises(ValueError):
+            speed_perturb(wav, min_factor=0.8, max_factor=1.2)
+
 
 if __name__ == "__main__":
     unittest.main()
