@@ -70,6 +70,11 @@ class TestPole1DataEngineering(unittest.TestCase):
             self.assertEqual(audit["clean_records_count"], 12)
             self.assertEqual(audit["rejected_records_count"], 3)
 
+            # Une cellule vide lue par pandas (NaN) doit être détectée comme transcription vide, pas comme "nan"
+            empty_row = next(r for r in audit["records"] if r["ID"] == "train_000015")
+            self.assertEqual(empty_row["Target"], "")
+            self.assertIn("empty_transcript", empty_row["anomaly_flags"])
+
             clean_entries = [
                 create_manifest_entry(
                     r["audio_filepath"],

@@ -6,6 +6,7 @@ Couvre les tâches Data Engineering :
 - Vérifier la cohérence entre durée audio et longueur de transcription (ratio caractères/seconde)
 """
 
+import math
 import wave
 import logging
 from pathlib import Path
@@ -85,6 +86,15 @@ def inspect_audio_file(filepath: str, backend: Optional[str] = None) -> Dict[str
         return {"exists": True, "corrupted": True, "error": str(exc)}
 
 
+def _as_clean_str(value: Any) -> str:
+    """Convertit une cellule CSV en texte, en traitant NaN/None (cellules vides pandas) comme une chaîne vide."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and math.isnan(value):
+        return ""
+    return str(value).strip()
+
+
 def audit_dataset_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Analyse une liste d'enregistrements {ID, audio_filepath, Target, ...} et détecte toutes les anomalies."""
     detailed_rows: List[Dict[str, Any]] = []
@@ -102,8 +112,8 @@ def audit_dataset_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     for row in records:
         rec_id = row.get("ID", "unknown")
-        wav_path = str(row.get("audio_filepath", ""))
-        text = str(row.get("Target", row.get("text", "")) or "").strip()
+        wav_path = _as_clean_str(row.get("audio_filepath"))
+        text = _as_clean_str(row.get("Target", row.get("text")))
 
         info = inspect_audio_file(wav_path)
         flags: List[str] = []
@@ -152,8 +162,8 @@ def audit_dataset_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
             "ID": rec_id,
             "audio_filepath": wav_path,
             "Target": text,
-            "speaker_id": row.get("speaker_id", "unknown"),
-            "source": row.get("source", "unknown"),
+            "speaker_id": _as_clean_str(row.get("speaker_id")) or "unknown",
+            "source": _as_clean_str(row.get("source")) or "unknown",
             **{k: v for k, v in info.items() if k != "error"},
             "chars_per_sec": chars_per_sec,
             "anomaly_flags": flags,
