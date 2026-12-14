@@ -25,6 +25,7 @@ from src.data.dataset import (
     save_manifest,
 )
 from src.data.synthetic_data import generate_demo_dataset
+from src.data.preprocess import standardize_records
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -35,6 +36,12 @@ def main():
     parser.add_argument("--raw-dir", type=Path, default=RAW_DATA_DIR, help="Dossier contenant SampleSubmission.csv et Train.csv")
     parser.add_argument("--processed-dir", type=Path, default=PROCESSED_DATA_DIR, help="Dossier de sortie des audios standardisés")
     parser.add_argument("--manifests-dir", type=Path, default=MANIFESTS_DIR, help="Dossier de sortie des manifests JSONL")
+    parser.add_argument(
+        "--standardize-audio",
+        action="store_true",
+        help="Convertit via ffmpeg (16 kHz, mono, PCM 16-bit) les audios propres non conformes dans <processed-dir>/audio "
+             "et fait pointer les manifests vers ces fichiers",
+    )
     args = parser.parse_args()
 
     logger.info("=== PÔLE 1 (PERSONNE 1) : PIPELINE DATA ENGINEERING FONGBÉ ===")
@@ -78,6 +85,20 @@ def main():
     )
 
     clean_rows = [r for r in audit_res["records"] if r["is_clean_for_training"]]
+
+    standardization_stats = None
+    if args.standardize_audio:
+        standardization_stats = standardize_records(clean_rows, args.processed_dir / "audio")
+        logger.info(f"Standardisation audio : {standardization_stats}")
+        if standardization_stats["failed"]:
+            failed_ids = {r["ID"] for r in clean_rows if r.get("needs_resampling")}
+            logger.warning(f"{len(failed_ids)} audios n'ont pas pu être convertis et sont exclus des manifests.")
+            clean_rows = [r for r in clean_rows if r["ID"] not in failed_ids]
+    elif audit_res["anomalies_summary"]["needs_audio_standardization"]:
+        logger.warning(
+            f"{audit_res['anomalies_summary']['needs_audio_standardization']} audios ne sont pas au format 16 kHz mono PCM 16-bit. "
+            "Relancer avec --standardize-audio pour les convertir."
+        )
     manifest_entries = []
     for r in clean_rows:
         tier = categorize_subset_quality(r)
@@ -106,6 +127,7 @@ def main():
         "pole": "Personne 1 — Data Engineering",
         "sample_submission_audit": sub_report,
         "training_data_audit": {k: v for k, v in audit_res.items() if k != "records"},
+        "audio_standardization": standardization_stats,
         "fongbe_linguistic_analysis": ling_report,
         "splits": {
             "train_count": len(train_entries),

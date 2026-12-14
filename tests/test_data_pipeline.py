@@ -1,7 +1,9 @@
 """Tests unitaires complets du Pôle 1 — Data Engineering (Personne 1)."""
 
+import shutil
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 
 from src.data.syllabifier import syllabify
@@ -19,6 +21,8 @@ from src.data.dataset import (
 from src.data.synthetic_data import generate_demo_dataset
 from src.data.audit import audit_dataset_records
 from src.data.config import RAW_DATA_DIR
+from src.data.audit import inspect_audio_file
+from src.data.preprocess import standardize_records
 
 SAMPLE_SUBMISSION_CSV = RAW_DATA_DIR / "SampleSubmission.csv"
 
@@ -106,6 +110,30 @@ class TestPole1DataEngineering(unittest.TestCase):
         self.assertTrue(train and val)
         self.assertEqual(len(train) + len(val), 10)
         self.assertTrue(any("Repli sur un split aléatoire" in m for m in logs.output))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg absent du PATH")
+    def test_standardize_records_converts_to_16k_mono(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            src = tmp / "raw" / "train_000001.wav"
+            src.parent.mkdir()
+            t = np.linspace(0, 1.0, 44100, endpoint=False)
+            stereo = (0.3 * np.stack([np.sin(2 * np.pi * 200 * t)] * 2, axis=1) * 32767).astype(np.int16)
+            with wave.open(str(src), "wb") as wf:
+                wf.setnchannels(2)
+                wf.setsampwidth(2)
+                wf.setframerate(44100)
+                wf.writeframes(stereo.tobytes())
+
+            rec = {"ID": "train_000001", "audio_filepath": str(src), **inspect_audio_file(str(src))}
+            self.assertTrue(rec["needs_resampling"])
+            stats = standardize_records([rec], tmp / "processed")
+            self.assertEqual(stats["converted"], 1)
+            self.assertEqual(rec["audio_filepath"], str(tmp / "processed" / "train_000001.wav"))
+            out = inspect_audio_file(rec["audio_filepath"])
+            self.assertEqual((out["samplerate"], out["channels"], out["bit_depth"]), (16000, 1, 16))
+            self.assertFalse(out["needs_resampling"])
 
 
 if __name__ == "__main__":

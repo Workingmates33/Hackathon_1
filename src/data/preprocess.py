@@ -4,11 +4,10 @@ Standardizes raw audio files into 16kHz, 1-channel (mono), 16-bit PCM WAV
 using ffmpeg or standard library fallback.
 """
 
-import os
 import subprocess
 import logging
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 
 from src.data.config import TARGET_SAMPLE_RATE, TARGET_CHANNELS
 
@@ -60,3 +59,42 @@ def get_audio_duration_ffprobe(filepath: Path) -> Optional[float]:
         return float(res.stdout.strip())
     except Exception:
         return None
+
+
+def standardize_records(
+    records: List[Dict[str, Any]],
+    output_dir: Path,
+    only_if_needed: bool = True,
+) -> Dict[str, int]:
+    """Convertit en WAV 16 kHz mono PCM 16-bit les audios des enregistrements audités.
+
+    Met à jour `audio_filepath` de chaque enregistrement converti pour pointer vers
+    `output_dir/<ID>.wav`. Les fichiers déjà conformes sont laissés en place si `only_if_needed`.
+    Un fichier déjà converti lors d'une exécution précédente n'est pas reconverti.
+    """
+    stats = {"converted": 0, "reused": 0, "skipped_already_standard": 0, "failed": 0}
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    for rec in records:
+        if only_if_needed and not rec.get("needs_resampling", False):
+            stats["skipped_already_standard"] += 1
+            continue
+
+        src = Path(rec["audio_filepath"])
+        dst = output_dir / f"{rec.get('ID') or src.stem}.wav"
+        if dst.resolve() == src.resolve():
+            stats["skipped_already_standard"] += 1
+            continue
+
+        if dst.exists() and dst.stat().st_size > 0:
+            stats["reused"] += 1
+        elif convert_audio_ffmpeg(src, dst):
+            stats["converted"] += 1
+        else:
+            stats["failed"] += 1
+            continue
+
+        rec["audio_filepath"] = str(dst)
+        rec["needs_resampling"] = False
+
+    return stats
